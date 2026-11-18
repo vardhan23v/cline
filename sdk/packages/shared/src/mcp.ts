@@ -37,6 +37,39 @@ export function resolveMcpTimeoutSeconds(value: unknown): number {
 	return clampMcpTimeoutSeconds(value);
 }
 
+/**
+ * Separator between an MCP server name and a tool name in the generated agent
+ * tool name (`<server name>__<tool name>`).
+ *
+ * Decoding paths recover the server name by splitting on the FIRST occurrence
+ * (see `parseMcpToolName` in the extension and `isMcpToolName` in the SDK
+ * tool policies), so a server name that itself contains the separator is
+ * ambiguous: `my__server` + `read_file` decodes as server `my`, tool
+ * `server__read_file`. Server names containing it are therefore rejected at
+ * every configuration boundary.
+ */
+export const MCP_SERVER_NAME_SEPARATOR = "__";
+/**
+ * Validate an MCP server name for the `__` tool-name separator.
+ *
+ * The separator is deliberately module-private: the encoding lives in the SDK's
+ * `defaultMcpToolNameTransform`, and exposing the literal invites hosts to
+ * re-derive it instead of calling this function.
+ *
+ * Returns an error message when the name is unusable, or undefined when it is
+ * acceptable. Empty names are allowed here so each caller can word its own
+ * "name is required" message; only the separator rule is enforced.
+ */
+export function validateMcpServerName(name: string): string | undefined {
+	if (name.includes(MCP_SERVER_NAME_SEPARATOR)) {
+		return (
+			`Invalid MCP server name "${name}": "${MCP_SERVER_NAME_SEPARATOR}" is reserved ` +
+			`for MCP tool-name routing (tool names are built as "<server name>${MCP_SERVER_NAME_SEPARATOR}<tool name>").`
+		);
+	}
+	return undefined;
+}
+
 export function formatMcpTimeoutErrorMessage(
 	serverName: string,
 	timeoutMs: number,

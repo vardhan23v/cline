@@ -2,6 +2,7 @@ import type {
 	AgentExtensionMcpEnvValue,
 	AgentExtensionMcpServer,
 } from "@cline/shared";
+import { validateMcpServerName } from "@cline/shared";
 import type { McpServerRegistration } from "./types";
 
 export interface PluginMcpServerResolution<TOwner> {
@@ -103,6 +104,10 @@ export function normalizePluginMcpServerRegistration(
 			name,
 			loadError: "empty MCP server name",
 		};
+	}
+	const nameError = validateMcpServerName(name);
+	if (nameError) {
+		return { name, loadError: nameError };
 	}
 
 	const envValue = server.env;

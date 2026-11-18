@@ -3,6 +3,7 @@ import {
 	MAX_MCP_TIMEOUT_SECONDS,
 	MIN_MCP_TIMEOUT_SECONDS,
 	resolveMcpTimeoutSeconds,
+	validateMcpServerName,
 } from "@shared/mcp"
 import { z } from "zod"
 import { TYPE_ERROR_MESSAGE } from "./constants"
@@ -165,6 +166,39 @@ const createServerTypeSchema = () => {
 
 export const ServerConfigSchema = createServerTypeSchema()
 
+/**
+ * Server names are record keys, and the generated agent tool name is
+ * `<server name>__<tool name>`. The extension decodes tool names by splitting
+ * on the first `__` (see `parseMcpToolName` in `src/sdk/message-translator.ts`),
+ * so a name containing the separator is ambiguous and is rejected.
+ *
+ * Names are validated separately from the entry bodies (see `findInvalidMcpServerNames`)
+ * so one unusable name can be skipped without discarding every other server.
+ */
 export const McpSettingsSchema = z.object({
 	mcpServers: z.record(z.string(), ServerConfigSchema),
 })
+
+/**
+ * Names that cannot be used for tool-name routing, each with the reason.
+ * Kept separate from schema validation so a bad name skips only that server.
+ */
+export function findInvalidMcpServerNames(servers: Record<string, unknown>): Array<{ name: string; reason: string }> {
+	const invalid: Array<{ name: string; reason: string }> = []
+	for (const name of Object.keys(servers)) {
+		const reason = validateMcpServerName(name)
+		if (reason) {
+			invalid.push({ name, reason })
+		}
+	}
+	return invalid
+}
+
+/** Drop servers whose names cannot be routed, keeping every usable entry. */
+export function withoutInvalidMcpServerNames<T>(servers: Record<string, T>): Record<string, T> {
+	const invalid = new Set(findInvalidMcpServerNames(servers).map((entry) => entry.name))
+	if (invalid.size === 0) {
+		return servers
+	}
+	return Object.fromEntries(Object.entries(servers).filter(([name]) => !invalid.has(name)))
+}

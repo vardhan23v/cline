@@ -7,6 +7,7 @@ import {
 	MAX_MCP_TIMEOUT_SECONDS,
 	MIN_MCP_TIMEOUT_SECONDS,
 	resolveMcpTimeoutSeconds,
+	validateMcpServerName,
 } from "./mcp";
 
 describe("resolveMcpTimeoutSeconds", () => {
@@ -71,5 +72,43 @@ describe("formatMcpTimeoutErrorMessage", () => {
 		).toBe(
 			'MCP request to "slow-server" (initialize) timed out after 1.5s. Increase the "timeout" field (in seconds) for this server in cline_mcp_settings.json.',
 		);
+	});
+});
+
+describe("validateMcpServerName", () => {
+	it("accepts ordinary server names", () => {
+		for (const name of [
+			"linear",
+			"my-server",
+			"my_server",
+			"server 1",
+			"a.b.c",
+			"日本",
+		]) {
+			expect(validateMcpServerName(name)).toBeUndefined();
+		}
+	});
+
+	it("accepts an empty name so callers can word their own required error", () => {
+		expect(validateMcpServerName("")).toBeUndefined();
+		expect(validateMcpServerName("   ")).toBeUndefined();
+	});
+
+	it("rejects a name containing the reserved separator", () => {
+		const message = validateMcpServerName("my__server");
+		expect(message).toBeDefined();
+		expect(message).toContain("my__server");
+		expect(message).toContain("__");
+		expect(message).toContain("reserved");
+	});
+
+	it("rejects names where the separator appears at any position", () => {
+		for (const name of ["__leading", "trailing__", "mid__dle", "a____b"]) {
+			expect(validateMcpServerName(name)).toBeDefined();
+		}
+	});
+
+	it("does not reject a single underscore", () => {
+		expect(validateMcpServerName("my_server")).toBeUndefined();
 	});
 });

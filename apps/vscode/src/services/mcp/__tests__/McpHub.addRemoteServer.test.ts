@@ -72,4 +72,14 @@ describe("McpHub.addRemoteServer", () => {
 		expect(error.message).not.toContain("sk-SECRET")
 		expect(logLines.join("\n")).not.toContain("sk-SECRET")
 	})
+
+	it("rejects a server name containing the reserved __ separator", async () => {
+		const before = await fs.readFile(settingsPath, "utf8")
+		const error = await hub.addRemoteServer("my__server", "https://mcp.example.com/sse").catch((e) => e)
+		expect(error).toBeInstanceOf(Error)
+		expect(error.message).toContain("__")
+		expect(error.message).toContain("reserved")
+		// The settings file must be left untouched.
+		expect(await fs.readFile(settingsPath, "utf8")).toBe(before)
+	})
 })

@@ -17,6 +17,7 @@ import type { BasicLogger } from "@cline/shared";
 import {
 	isMcpTimeoutConfigured,
 	resolveMcpTimeoutSeconds,
+	validateMcpServerName,
 } from "@cline/shared";
 import { resolveMcpSettingsPath } from "@cline/shared/storage";
 import { z } from "zod";
@@ -219,11 +220,61 @@ const mcpRegistrationBodySchema = z.union([
 	legacyUrlRegistrationSchema,
 ]);
 
+/**
+ * Server names are record keys, and the generated agent tool name is
+ * `<server name>__<tool name>`. Decoding splits on the first `__`, so a name
+ * containing the separator is ambiguous and is rejected at every configuration
+ * boundary.
+ *
+ * At load time an ambiguous name is reported through {@link McpSettingsFileSkippedServer}
+ * rather than failing the whole file: one legacy name must not disable every
+ * other configured server. Entry-body validation is unchanged and still fails
+ * the file, matching the pre-existing behaviour for malformed entries.
+ */
+export interface McpSettingsFileSkippedServer {
+	name: string;
+	reason: string;
+}
+
+export interface LoadMcpSettingsResult {
+	mcpServers: McpSettingsFile["mcpServers"];
+	skipped: McpSettingsFileSkippedServer[];
+}
+
 const mcpSettingsSchema = z
 	.object({
 		mcpServers: z.record(z.string(), mcpRegistrationBodySchema),
 	})
 	.passthrough();
+
+function collectInvalidMcpServerNames(
+	servers: Record<string, unknown>,
+): McpSettingsFileSkippedServer[] {
+	const skipped: McpSettingsFileSkippedServer[] = [];
+	for (const name of Object.keys(servers)) {
+		const reason = validateMcpServerName(name);
+		if (reason) {
+			skipped.push({ name, reason });
+		}
+	}
+	return skipped;
+}
+
+/**
+ * Surface skipped servers without failing the load. Hosts that have no logger
+ * still get the information in the returned `skipped` list.
+ */
+function logMcpSettingsSkippedServers(
+	skipped: McpSettingsFileSkippedServer[],
+	logger?: BasicLogger,
+): void {
+	logger?.log(
+		`Skipped ${skipped.length} MCP server(s) with unusable names: ${skipped
+			.map((entry) => entry.name)
+			.join(", ")}`,
+		{ servers: skipped },
+	);
+}
 
 export interface McpSettingsFile {
 	mcpServers: Record<string, Omit<McpServerRegistration, "name">>;
@@ -247,6 +298,8 @@ export interface UpdateMcpServerOAuthStateOptions
 
 export interface RegisterMcpServersFromSettingsOptions {
 	filePath?: string;
+	/** Receives the servers skipped for unusable names; optional. */
+	logger?: BasicLogger;
 }
 
 export interface SetMcpServerDisabledOptions {
@@ -702,6 +755,54 @@ export function loadMcpSettingsFile(
 	return result.data;
 }
 
+/**
+ * Load settings while dropping servers whose names are unusable for tool-name
+ * routing, instead of failing the whole file.
+ *
+ * `loadMcpSettingsFile` keeps its strict behaviour (one malformed entry fails
+ * the load), which is what hosts editing a single server rely on. This variant
+ * exists for the "load everything that still works" paths — session start,
+ * settings listing — so one legacy `__` name cannot disable every other server.
+ * Entry bodies are still validated strictly; only the name rule is tolerated.
+ */
+export function loadMcpSettingsFileLenient(
+	options: LoadMcpSettingsOptions = {},
+): LoadMcpSettingsResult {
+	const filePath = options.filePath ?? resolveDefaultMcpSettingsPath();
+	const raw = readFileSync(filePath, "utf8");
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch (error) {
+		const details = error instanceof Error ? error.message : String(error);
+		throw new Error(
+			`Failed to parse MCP settings JSON at "${filePath}": ${details}`,
+		);
+	}
+	const result = mcpSettingsSchema.safeParse(parsed);
+	if (!result.success) {
+		const details = result.error.issues
+			.map((issue) => {
+				const path = issue.path.join(".");
+				return path ? `${path}: ${issue.message}` : issue.message;
+			})
+			.join("; ");
+		throw new Error(`Invalid MCP settings at "${filePath}": ${details}`);
+	}
+
+	const skipped = collectInvalidMcpServerNames(result.data.mcpServers);
+	if (skipped.length === 0) {
+		return { mcpServers: result.data.mcpServers, skipped };
+	}
+	const skippedNames = new Set(skipped.map((entry) => entry.name));
+	const mcpServers = Object.fromEntries(
+		Object.entries(result.data.mcpServers).filter(
+			([name]) => !skippedNames.has(name),
+		),
+	) as McpSettingsFile["mcpServers"];
+	return { mcpServers, skipped };
+}
+
 export function normalizeMcpServerOAuthState(
 	value: McpServerOAuthState | undefined,
 ): McpServerOAuthState | undefined {
@@ -985,7 +1086,15 @@ export async function registerMcpServersFromSettingsFile(
 	manager: Pick<McpManager, "registerServer">,
 	options: RegisterMcpServersFromSettingsOptions = {},
 ): Promise<McpServerRegistration[]> {
-	const registrations = resolveMcpServerRegistrations(options);
+	// Lenient on purpose: a server whose name cannot be routed must not stop
+	// every other configured server from registering for the session.
+	const { mcpServers, skipped } = loadMcpSettingsFileLenient(options);
+	if (skipped.length > 0) {
+		logMcpSettingsSkippedServers(skipped, options.logger);
+	}
+	const registrations = Object.entries(mcpServers).map(([name, value]) =>
+		toMcpServerRegistration(name, value),
+	);
 	for (const registration of registrations) {
 		await manager.registerServer(registration);
 	}

@@ -341,6 +341,7 @@ export {
 	type LoadMcpSettingsOptions,
 	listMcpServerOAuthStatuses,
 	loadMcpSettingsFile,
+	loadMcpSettingsFileLenient,
 	MCP_APP_MIME_TYPE,
 	MCP_APPS_EXTENSION_ID,
 	type McpAppResourceReadRequest,
@@ -396,6 +397,7 @@ export {
 	updateMcpServerOAuthStateAsync,
 	updateMcpSettingsFile,
 	updateMcpSettingsFileSync,
+	validateMcpServerName,
 } from "./extensions/mcp";
 export {
 	type AgentTask,

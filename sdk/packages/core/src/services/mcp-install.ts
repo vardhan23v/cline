@@ -1,3 +1,4 @@
+import { validateMcpServerName } from "@cline/shared";
 import type { McpServerTransportConfig } from "../extensions/mcp";
 import {
 	resolveDefaultMcpSettingsPath,
@@ -161,6 +162,10 @@ export function buildMcpInstallTransport(options: {
 	const name = options.name.trim();
 	if (!name) {
 		throw new Error("MCP server name is required");
+	}
+	const nameError = validateMcpServerName(name);
+	if (nameError) {
+		throw new Error(nameError);
 	}
 	const {
 		headers: rawHeaders,

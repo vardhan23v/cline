@@ -5,6 +5,7 @@ import {
 	McpSettingsUpdateSkippedError,
 	resolveDefaultMcpSettingsPath,
 	updateMcpSettingsFileSync,
+	validateMcpServerName,
 } from "@cline/core";
 
 export interface McpServerEntry {
@@ -99,6 +100,10 @@ function mutateServers(
 }
 
 export function addServer(name: string, transport: McpTransport): void {
+	const nameError = validateMcpServerName(name.trim());
+	if (nameError) {
+		throw new Error(nameError);
+	}
 	mutateServers((servers) => {
 		servers[name] = { transport };
 	});
@@ -124,6 +129,10 @@ export function removeServer(name: string): boolean {
 }
 
 export function updateServer(name: string, transport: McpTransport): void {
+	const nameError = validateMcpServerName(name.trim());
+	if (nameError) {
+		throw new Error(nameError);
+	}
 	mutateServers((servers) => {
 		const existing =
 			servers[name] && typeof servers[name] === "object"

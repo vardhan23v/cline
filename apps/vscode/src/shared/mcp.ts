@@ -11,6 +11,7 @@ export {
 	MAX_MCP_TIMEOUT_SECONDS,
 	MIN_MCP_TIMEOUT_SECONDS,
 	resolveMcpTimeoutSeconds,
+	validateMcpServerName,
 } from "@cline/shared"
 
 export type McpServer = {

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { updateMcpSettingsFileSync } from "@cline/core";
+import { updateMcpSettingsFileSync, validateMcpServerName } from "@cline/core";
 import { resolveMcpSettingsPath } from "@cline/shared/storage";
 import type { JsonRecord } from "./types";
 
@@ -100,6 +100,8 @@ export function setMcpServerDisabled(
 export function upsertMcpServer(input: JsonRecord): JsonRecord {
 	const name = String(input.name ?? "").trim();
 	if (!name) throw new Error("server name is required");
+	const nameError = validateMcpServerName(name);
+	if (nameError) throw new Error(nameError);
 	const previousName = String(
 		input.previousName ?? input.previous_name ?? "",
 	).trim();

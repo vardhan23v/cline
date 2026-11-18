@@ -16,6 +16,7 @@ import {
 	hasMcpSettingsFile,
 	listMcpServerOAuthStatuses,
 	loadMcpSettingsFile,
+	loadMcpSettingsFileLenient,
 	McpSettingsMutatorPurityError,
 	parseMcpServerRegistration,
 	registerMcpServersFromSettingsFile,
@@ -295,6 +296,107 @@ describe("mcp config loader", () => {
 		expect(() => resolveMcpServerRegistrations({ filePath })).toThrow(
 			"Invalid MCP settings",
 		);
+	});
+
+	it("lenient load skips a saved server name containing the reserved __ separator", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "core-mcp-config-loader-"));
+		tempRoots.push(tempRoot);
+		const filePath = join(tempRoot, "cline_mcp_settings.json");
+		await writeFile(
+			filePath,
+			JSON.stringify({
+				mcpServers: {
+					my__server: {
+						transport: { type: "stdio", command: "node" },
+					},
+				},
+			}),
+			"utf8",
+		);
+
+		const result = loadMcpSettingsFileLenient({ filePath });
+		expect(result.mcpServers).toEqual({});
+		expect(result.skipped).toHaveLength(1);
+		expect(result.skipped[0].name).toBe("my__server");
+		expect(result.skipped[0].reason).toContain("reserved");
+	});
+
+	it("lenient load keeps valid siblings and skips only the ambiguous name", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "core-mcp-config-loader-"));
+		tempRoots.push(tempRoot);
+		const filePath = join(tempRoot, "cline_mcp_settings.json");
+		await writeFile(
+			filePath,
+			JSON.stringify({
+				mcpServers: {
+					linear: { transport: { type: "stdio", command: "node" } },
+					broken__name: { transport: { type: "stdio", command: "node" } },
+				},
+			}),
+			"utf8",
+		);
+
+		const result = loadMcpSettingsFileLenient({ filePath });
+		expect(Object.keys(result.mcpServers)).toEqual(["linear"]);
+		expect(result.skipped.map((entry) => entry.name)).toEqual(["broken__name"]);
+
+		// The per-server parser still resolves the healthy sibling so the host
+		// can surface a repairable error instead of losing the whole list.
+		expect(resolveMcpServerRegistration("linear", { filePath })?.name).toBe(
+			"linear",
+		);
+	});
+
+	it("lenient load still rejects a malformed entry body", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "core-mcp-config-loader-"));
+		tempRoots.push(tempRoot);
+		const filePath = join(tempRoot, "cline_mcp_settings.json");
+		await writeFile(
+			filePath,
+			JSON.stringify({
+				mcpServers: {
+					linear: { transport: { type: "stdio", command: "node" } },
+					broken: {},
+				},
+			}),
+			"utf8",
+		);
+
+		// Body validation is unchanged: one malformed entry still fails the load.
+		expect(() => loadMcpSettingsFileLenient({ filePath })).toThrow(
+			"Invalid MCP settings",
+		);
+	});
+
+	it("registers valid siblings while skipping an ambiguous name", async () => {
+		const tempRoot = await mkdtemp(join(tmpdir(), "core-mcp-config-loader-"));
+		tempRoots.push(tempRoot);
+		const filePath = join(tempRoot, "cline_mcp_settings.json");
+		await writeFile(
+			filePath,
+			JSON.stringify({
+				mcpServers: {
+					linear: { transport: { type: "stdio", command: "node" } },
+					broken__name: { transport: { type: "stdio", command: "node" } },
+				},
+			}),
+			"utf8",
+		);
+
+		const registered: string[] = [];
+		const registrations = await registerMcpServersFromSettingsFile(
+			{
+				registerServer: async (registration: { name: string }) => {
+					registered.push(registration.name);
+				},
+			},
+			{ filePath },
+		);
+
+		expect(registered).toEqual(["linear"]);
+		expect(registrations.map((registration) => registration.name)).toEqual([
+			"linear",
+		]);
 	});
 
 	it("accepts legacy flat stdio format", async () => {

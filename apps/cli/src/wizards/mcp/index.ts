@@ -1,5 +1,6 @@
 import * as p from "@clack/prompts";
 import { parseMcpHeaders } from "@cline/core";
+import { validateMcpServerName } from "@cline/shared";
 import { authorizeMcpServerOAuthWithBrowser as authorizeOAuth } from "./oauth";
 import {
 	addServer,
@@ -300,6 +301,8 @@ async function actionAdd(defaults?: McpAddDefaults): Promise<void> {
 		initialValue: defaults?.name,
 		validate: (v) => {
 			if (!v?.trim()) return "Name is required";
+			const nameError = validateMcpServerName(v.trim());
+			if (nameError) return nameError;
 			const existing = loadServers();
 			if (existing.some((s) => s.name === v.trim())) {
 				return "A server with this name already exists";

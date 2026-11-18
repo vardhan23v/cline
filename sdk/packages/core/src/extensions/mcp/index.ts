@@ -1,3 +1,4 @@
+export { validateMcpServerName } from "@cline/shared";
 export { normalizeMcpToolAnnotations } from "./annotations";
 export type { McpAppToolMeta, McpAppToolVisibility } from "./apps";
 export {
@@ -21,7 +22,9 @@ export {
 } from "./client";
 export type {
 	LoadMcpSettingsOptions,
+	LoadMcpSettingsResult,
 	McpSettingsFile,
+	McpSettingsFileSkippedServer,
 	McpSettingsLockOptions,
 	McpSettingsMutator,
 	RegisterMcpServersFromSettingsOptions,
@@ -34,6 +37,7 @@ export {
 	hasMcpSettingsFile,
 	listMcpServerOAuthStatuses,
 	loadMcpSettingsFile,
+	loadMcpSettingsFileLenient,
 	McpOAuthClientChangedError,
 	McpSettingsLockTimeoutError,
 	McpSettingsMutatorPurityError,

@@ -1,6 +1,6 @@
 import { describe, it } from "bun:test"
 import "should"
-import { McpSettingsSchema, ServerConfigSchema } from "../schemas"
+import { findInvalidMcpServerNames, McpSettingsSchema, ServerConfigSchema, withoutInvalidMcpServerNames } from "../schemas"
 
 /**
  * Unit tests for MCP settings schema parsing.
@@ -290,6 +290,53 @@ describe("McpSettingsSchema", () => {
 			;(flat as any).url.should.equal("https://mcp.example.com")
 			// `transport` key must NOT be present on the output
 			;("transport" in flat).should.be.false()
+		})
+	})
+
+	// -------------------------------------------------------------------------
+	// Server names — the "__" tool-name separator must stay unambiguous
+	// -------------------------------------------------------------------------
+
+	describe("server name validation", () => {
+		it("accepts ordinary server names", () => {
+			for (const name of ["linear", "my-server", "my_server", "server 1", "a.b.c"]) {
+				const servers = { [name]: { command: "node" } }
+				findInvalidMcpServerNames(servers).should.deepEqual([])
+				withoutInvalidMcpServerNames(servers).should.deepEqual(servers)
+			}
+		})
+
+		it("reports a server name containing the reserved __ separator", () => {
+			const servers = { my__server: { command: "node" } }
+			const invalid = findInvalidMcpServerNames(servers)
+			invalid.should.have.length(1)
+			invalid[0].name.should.equal("my__server")
+			invalid[0].reason.should.containEql("__")
+			invalid[0].reason.should.containEql("reserved")
+			// Skipping removes only the offending entry.
+			withoutInvalidMcpServerNames(servers).should.deepEqual({})
+		})
+
+		it("keeps valid siblings when one name is ambiguous", () => {
+			const servers = {
+				linear: { command: "node" },
+				broken__name: { command: "node" },
+			}
+			findInvalidMcpServerNames(servers)
+				.map((entry) => entry.name)
+				.should.deepEqual(["broken__name"])
+			withoutInvalidMcpServerNames(servers).should.deepEqual({ linear: { command: "node" } })
+		})
+
+		it("does not reject a single underscore", () => {
+			findInvalidMcpServerNames({ my_server: { command: "node" } }).should.deepEqual([])
+		})
+
+		it("still validates entry bodies through the schema", () => {
+			const result = McpSettingsSchema.safeParse({
+				mcpServers: { linear: {} },
+			})
+			result.success.should.be.false()
 		})
 	})
 })

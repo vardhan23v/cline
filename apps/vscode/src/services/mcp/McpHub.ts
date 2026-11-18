@@ -31,6 +31,7 @@ import {
 	type McpTool,
 	type McpToolCallResponse,
 	MIN_MCP_TIMEOUT_SECONDS,
+	validateMcpServerName,
 } from "@shared/mcp"
 import { convertMcpServersToProtoMcpServers } from "@shared/proto-conversions/mcp/mcp-server-conversion"
 import chokidar, { type FSWatcher } from "chokidar"
@@ -46,7 +47,13 @@ import { expandEnvironmentVariables } from "@/utils/envExpansion"
 import type { TelemetryService } from "../telemetry/TelemetryService"
 import { McpOAuthManager } from "./McpOAuthManager"
 import { StreamableHttpReconnectHandler } from "./StreamableHttpReconnectHandler"
-import { McpSettingsSchema, McpTimeoutSecondsSchema, ServerConfigSchema } from "./schemas"
+import {
+	findInvalidMcpServerNames,
+	McpSettingsSchema,
+	McpTimeoutSecondsSchema,
+	ServerConfigSchema,
+	withoutInvalidMcpServerNames,
+} from "./schemas"
 import { updateMcpSettingsFile } from "./settingsLock"
 import { augmentMcpTimeoutError, resolveMcpServerTimeoutMs } from "./timeout"
 import type { McpConnection, McpServerConfig, Transport } from "./types"
@@ -282,7 +289,35 @@ export class McpHub {
 				return undefined
 			}
 
-			return result.data
+			// A name that cannot be routed skips only that server; every other
+			// configured server still loads.
+			const invalidNames = findInvalidMcpServerNames(result.data.mcpServers)
+			if (invalidNames.length > 0) {
+				Logger.warn(`Skipped MCP servers with unusable names: ${invalidNames.map((entry) => entry.name).join(", ")}`)
+				HostProvider.window
+					.showMessage({
+						type: ShowMessageType.WARNING,
+						message: `Skipped ${invalidNames.length} MCP server(s) whose names contain the reserved "__" separator.`,
+						options: {
+							detail: `${settingsPath}\n\n${invalidNames.map((entry) => `  • ${entry.name}: ${entry.reason}`).join("\n")}`,
+							modal: false,
+							items: ["Open Settings File"],
+						},
+					})
+					.then((response) => {
+						if (response.selectedOption === "Open Settings File") {
+							HostProvider.window.showTextDocument({
+								path: settingsPath,
+								options: {},
+							})
+						}
+					})
+			}
+
+			return {
+				...result.data,
+				mcpServers: withoutInvalidMcpServerNames(result.data.mcpServers),
+			}
 		} catch (error) {
 			Logger.error("Failed to read MCP settings:", error)
 			return undefined
@@ -1869,6 +1904,10 @@ export class McpHub {
 	public async addRemoteServer(serverName: string, serverUrl: string, transportType = "streamableHttp"): Promise<McpServer[]> {
 		try {
 			const settingsPath = await getMcpSettingsFilePathHelper(await this.getSettingsDirectoryPath())
+			const nameError = validateMcpServerName(serverName)
+			if (nameError) {
+				throw new Error(nameError)
+			}
 			await updateMcpSettingsFile(settingsPath, (current) => {
 				const servers = current.mcpServers as Record<string, any>
 				if (servers[serverName]) {

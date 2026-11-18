@@ -1,3 +1,4 @@
+import { validateMcpServerName } from "@cline/shared"
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { AddRemoteMcpServerRequest, McpServers } from "@shared/proto/cline/mcp"
 import { convertProtoMcpServersToMcpServers } from "@shared/proto-conversions/mcp/mcp-server-conversion"
@@ -28,6 +29,15 @@ const AddRemoteServerForm = ({ onCancel, onServerAdded, showEditConfiguration = 
 
 		if (!serverName.trim()) {
 			setError("Server name is required")
+			return
+		}
+
+		// "__" is reserved: MCP tool names are built as "<server name>__<tool name>"
+		// and decoded by splitting on the first "__", so a name containing it
+		// would route tool calls to the wrong server.
+		const nameError = validateMcpServerName(serverName.trim())
+		if (nameError) {
+			setError(nameError)
 			return
 		}
 

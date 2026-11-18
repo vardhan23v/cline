@@ -180,6 +180,23 @@ describe("mcp install command", () => {
 		).toThrow(/Invalid MCP server URL/);
 	});
 
+	it("rejects a server name containing the reserved __ separator", () => {
+		expect(() =>
+			buildMcpInstallTransport({
+				name: "my__server",
+				targetArgs: ["npx", "-y", "@modelcontextprotocol/server-filesystem"],
+			}),
+		).toThrow(/reserved for MCP tool-name routing/);
+
+		// The non-interactive install path must reject it too, before writing.
+		expect(() =>
+			installMcpServer({
+				name: "my__server",
+				targetArgs: ["npx", "-y", "@modelcontextprotocol/server-filesystem"],
+			}),
+		).toThrow(/reserved for MCP tool-name routing/);
+	});
+
 	it("rejects remote URL schemes other than http and https", () => {
 		expect(() =>
 			buildMcpInstallDefaults({

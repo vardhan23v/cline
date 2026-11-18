@@ -5,6 +5,7 @@ import type {
 	McpServerInspection,
 	McpServersResponse,
 } from "@cline/shared";
+import { validateMcpServerName } from "@cline/shared";
 import { resolveMcpSettingsPath } from "@cline/shared/storage";
 import {
 	createDefaultMcpServerClientFactory,
@@ -273,6 +274,8 @@ export class McpManagementService {
 		this.oauth.cancelServer(input.name);
 		if (input.previousName !== undefined)
 			this.oauth.cancelServer(input.previousName);
+		const nameError = validateMcpServerName(input.name.trim());
+		if (nameError) throw new Error(nameError);
 		return this.enqueue(async () => {
 			const {
 				name,
